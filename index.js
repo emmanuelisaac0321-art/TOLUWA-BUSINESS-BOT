@@ -2,24 +2,38 @@ const express = require('express');
 const pino = require('pino');
 const fs = require('fs');
 const path = require('path');
+
 const {
   default: makeWASocket,
   useMultiFileAuthState,
   DisconnectReason,
   Browsers
 } = require('@whiskeysockets/baileys');
+
 const config = require('./config');
 
 const app = express();
 const PORT = process.env.PORT || 10000;
-app.get('/', (_req, res) => res.status(200).send('TOLUWA BUSINESS BOT is running!'));
-app.get('/health', (_req, res) => res.status(200).json({
-  status: 'ok', bot: config.BOT_NAME, business: config.BUSINESS_NAME
-}));
-app.listen(PORT, '0.0.0.0', () => console.log(`Web server running on port ${PORT}`));
+
+app.get('/', (_req, res) => {
+  res.status(200).send('TOLUWA BUSINESS BOT is running!');
+});
+
+app.get('/health', (_req, res) => {
+  res.status(200).json({
+    status: 'ok',
+    bot: config.BOT_NAME,
+    business: config.BUSINESS_NAME
+  });
+});
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`Web server running on port ${PORT}`);
+});
 
 const logger = pino({ level: 'silent' });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
 let reconnectTimer = null;
 let isStarting = false;
 
@@ -27,7 +41,7 @@ const appreciationMessages = [
   '❤️ Thank you so much for patronizing TOLUWALASE! We truly appreciate your trust and support. We look forward to doing more business with you. 🤝',
   '🙏 Your patronage means a lot to us! Thank you for choosing LAGOS LIFE VIRTUAL CURRENCY. We value your business and hope to serve you again soon. 💵',
   '🤝 Thank you for doing business with us! Your support keeps us going. We appreciate you and look forward to many more successful deals together. ❤️',
-  '✨ We sincerely appreciate your patronage. Thank you for trusting TOLUWALASE with your deal. Your satisfaction is important to us. Stay blessed! 🙌',
+  '✨ We sincerely appreciate your patronage. Thank you for trusting TOLUWALASE with your deal. Your satisfaction is important to us. 🙌',
   '💛 Big thanks for your business! We do not take your trust for granted. Thank you for choosing us — more smooth and successful deals ahead! 🤝',
   '🥰 Thank you for your continued support and patronage. It is always a pleasure doing business with you. We hope to welcome you back soon!'
 ];
@@ -36,26 +50,104 @@ function chooseRandom(items) {
   return items[Math.floor(Math.random() * items.length)];
 }
 
+// Unwrap WhatsApp message containers.
+function unwrapMessage(message) {
+  let content = message || {};
+
+  while (content) {
+    if (content.ephemeralMessage?.message) {
+      content = content.ephemeralMessage.message;
+    } else if (content.viewOnceMessage?.message) {
+      content = content.viewOnceMessage.message;
+    } else if (content.viewOnceMessageV2?.message) {
+      content = content.viewOnceMessageV2.message;
+    } else if (content.viewOnceMessageV2Extension?.message) {
+      content = content.viewOnceMessageV2Extension.message;
+    } else if (content.documentWithCaptionMessage?.message) {
+      content = content.documentWithCaptionMessage.message;
+    } else {
+      break;
+    }
+  }
+
+  return content || {};
+}
+
+function getMessageText(message) {
+  const content = unwrapMessage(message.message);
+
+  return (
+    content.conversation ||
+    content.extendedTextMessage?.text ||
+    content.imageMessage?.caption ||
+    content.videoMessage?.caption ||
+    content.documentMessage?.caption ||
+    content.buttonsResponseMessage?.selectedButtonId ||
+    content.listResponseMessage?.singleSelectReply?.selectedRowId ||
+    content.templateButtonReplyMessage?.selectedId ||
+    ''
+  ).trim();
+}
+
 async function handleMessage(sock, message) {
-  if (!message.message || message.key.fromMe) return;
-  const jid = message.key.remoteJid;
+  if (!message || !message.message) return;
+
+  const jid = message.key?.remoteJid;
+
   if (!jid || jid === 'status@broadcast') return;
 
-  const content = message.message.conversation ||
-    message.message.extendedTextMessage?.text ||
-    message.message.imageMessage?.caption ||
-    message.message.videoMessage?.caption || '';
-  const text = content.trim();
-  if (!text.startsWith(config.PREFIX)) return;
+  // Do not ignore fromMe: this allows commands from the linked phone.
+  const text = getMessageText(message);
 
-  const [rawCommand] = text.slice(config.PREFIX.length).trim().split(/\s+/);
+  if (!text || !text.startsWith(config.PREFIX)) return;
+
+  const commandText = text.slice(config.PREFIX.length).trim();
+  const [rawCommand] = commandText.split(/\s+/);
   const command = (rawCommand || '').toLowerCase();
 
+  if (!command) return;
+
+  console.log(`Command received: .${command} | From: ${jid}`);
+
   try {
+    if (command === 'menu') {
+      await sock.sendMessage(jid, {
+        text:
+          `╭━━━〔 🤖 *TOLUWA BUSINESS BOT* 〕━━━╮\n` +
+          `┃ 💵 *LAGOS LIFE VIRTUAL CURRENCY*\n` +
+          `╰━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n` +
+          `👋 Welcome to TOLUWALASE's business assistant!\n\n` +
+          `📌 *AVAILABLE COMMANDS*\n\n` +
+          `🔹 *.menu*\n` +
+          `View this command menu.\n\n` +
+          `🔹 *.active*\n` +
+          `Check our business availability.\n\n` +
+          `🔹 *.appreciate*\n` +
+          `Receive a customer appreciation message.\n\n` +
+          `🔹 *.saleprice*\n` +
+          `View our official sale price list.\n\n` +
+          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
+          `💵 *LAGOS LIFE VIRTUAL CURRENCY*\n` +
+          `🤝 Trusted Business | Professional Service\n` +
+          `📩 Send your enquiries to TOLUWALASE.\n\n` +
+          `🔥 *Buy in Bulk, Grow Bigger!*`
+      }, { quoted: message });
+
+      return;
+    }
+
     if (command === 'active') {
       await sock.sendMessage(jid, {
-        text: `🤝 *TOLUWALASE IS ACTIVE!*\n\nWe are officially available for deals and transactions!\n\n💵 *${config.BUSINESS_NAME}*\n🔥 Ready to receive your deals.\n\nBuy in bulk, grow bigger!\n📩 Send your enquiries and let's do business.\n\n— *${config.BOT_NAME}*`
+        text:
+          `🤝 *TOLUWALASE IS ACTIVE!*\n\n` +
+          `We are officially available for deals and transactions!\n\n` +
+          `💵 *${config.BUSINESS_NAME}*\n` +
+          `🔥 Ready to receive your deals.\n\n` +
+          `Buy in bulk, grow bigger!\n` +
+          `📩 Send your enquiries and let's do business.\n\n` +
+          `— *${config.BOT_NAME}*`
       }, { quoted: message });
+
       return;
     }
 
@@ -63,35 +155,64 @@ async function handleMessage(sock, message) {
       await sock.sendMessage(jid, {
         text: `${chooseRandom(appreciationMessages)}\n\n— *TOLUWALASE* 🤝`
       }, { quoted: message });
+
       return;
     }
 
     if (command === 'saleprice') {
       const imagePath = path.join(__dirname, 'assets', 'saleprice.jpg');
+
       if (!fs.existsSync(imagePath)) {
-        await sock.sendMessage(jid, { text: '⚠️ The sale-price image is missing. Please contact the bot owner.' }, { quoted: message });
+        console.error('Sale-price image not found:', imagePath);
+
+        await sock.sendMessage(jid, {
+          text: '⚠️ The sale-price image is missing. Please contact the bot owner.'
+        }, { quoted: message });
+
         return;
       }
+
       const image = fs.readFileSync(imagePath);
+
       await sock.sendMessage(jid, {
         image,
-        caption: `💵 *TOLUWALASE — OFFICIAL SALE PRICE LIST*\n\n🤝 *${config.BUSINESS_NAME}*\n\nBuy in Bulk, Grow Bigger!\n\n📌 Check the attached image for exact-price and discount buyer rates, purchase quantities and customer bonuses.\n\n✅ Trusted Business | Professional Service\n📩 Send your enquiries to TOLUWALASE.`
+        caption:
+          `💵 *TOLUWALASE — OFFICIAL SALE PRICE LIST*\n\n` +
+          `🤝 *${config.BUSINESS_NAME}*\n\n` +
+          `Buy in Bulk, Grow Bigger!\n\n` +
+          `📌 Check the attached image for exact prices, discount buyer rates, purchase quantities and customer bonuses.\n\n` +
+          `✅ Trusted Business | Professional Service\n` +
+          `📩 Send your enquiries to TOLUWALASE.`
       }, { quoted: message });
+
       return;
     }
+
+    await sock.sendMessage(jid, {
+      text: `❌ Unknown command: .${command}\n\nSend *.menu* to see all available commands.`
+    }, { quoted: message });
+
   } catch (error) {
-    console.error(`Command .${command} failed:`, error.message);
+    console.error(`Command .${command} failed:`, error);
+
     try {
-      await sock.sendMessage(jid, { text: 'Sorry, that command could not be completed. Please try again.' }, { quoted: message });
-    } catch (_) {}
+      await sock.sendMessage(jid, {
+        text: '⚠️ Sorry, that command could not be completed. Please try again.'
+      }, { quoted: message });
+    } catch (sendError) {
+      console.error('Could not send error reply:', sendError.message);
+    }
   }
 }
 
 async function startBot() {
   if (isStarting) return;
+
   isStarting = true;
+
   try {
     const { state, saveCreds } = await useMultiFileAuthState('./session');
+
     const sock = makeWASocket({
       auth: state,
       logger,
@@ -102,27 +223,41 @@ async function startBot() {
     });
 
     sock.ev.on('creds.update', saveCreds);
+
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
       if (type !== 'notify') return;
-      for (const message of messages) await handleMessage(sock, message);
+
+      for (const message of messages) {
+        try {
+          await handleMessage(sock, message);
+        } catch (error) {
+          console.error('Message handler error:', error);
+        }
+      }
     });
 
     let pairingRequested = false;
+
     if (!state.creds.registered && config.PAIRING_NUMBER) {
       setTimeout(async () => {
         if (state.creds.registered || pairingRequested) return;
+
         pairingRequested = true;
+
         try {
           const code = await sock.requestPairingCode(config.PAIRING_NUMBER);
+
           console.log('\n========================================');
           console.log('TOLUWA BUSINESS BOT PAIRING CODE:', code);
           console.log('Enter this code in WhatsApp > Linked devices.');
           console.log('========================================\n');
+
         } catch (error) {
           pairingRequested = false;
           console.error('Pairing code request failed:', error.message);
         }
       }, 5000);
+
     } else if (!state.creds.registered) {
       console.log('Set PAIRING_NUMBER in Render Environment to receive a pairing code.');
     }
@@ -132,23 +267,30 @@ async function startBot() {
         console.log('✅ TOLUWA BUSINESS BOT connected to WhatsApp.');
         isStarting = false;
       }
+
       if (connection === 'close') {
         isStarting = false;
+
         const statusCode = lastDisconnect?.error?.output?.statusCode;
+
         console.log('WhatsApp connection closed. Status:', statusCode || 'unknown');
+
         if (statusCode !== DisconnectReason.loggedOut && !reconnectTimer) {
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
             startBot();
           }, 5000);
+
         } else if (statusCode === DisconnectReason.loggedOut) {
-          console.error('WhatsApp logged out. Clear the session and pair again.');
+          console.error('WhatsApp logged out. Pair again if necessary.');
         }
       }
     });
+
   } catch (error) {
     isStarting = false;
     console.error('Bot startup error:', error);
+
     if (!reconnectTimer) {
       reconnectTimer = setTimeout(() => {
         reconnectTimer = null;
