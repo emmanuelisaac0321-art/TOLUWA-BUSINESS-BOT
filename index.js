@@ -11,6 +11,7 @@ const {
 } = require('@whiskeysockets/baileys');
 
 const config = require('./config');
+const handleExtraCommand = require('./extras');
 
 const app = express();
 const PORT = process.env.PORT || 10000;
@@ -38,12 +39,12 @@ let reconnectTimer = null;
 let isStarting = false;
 
 const appreciationMessages = [
-  '❤️ Thank you so much for patronizing TOLUWALASE! We truly appreciate your trust and support. We look forward to doing more business with you. 🤝',
-  '🙏 Your patronage means a lot to us! Thank you for choosing LAGOS LIFE VIRTUAL CURRENCY. We value your business and hope to serve you again soon. 💵',
-  '🤝 Thank you for doing business with us! Your support keeps us going. We appreciate you and look forward to many more successful deals together. ❤️',
-  '✨ We sincerely appreciate your patronage. Thank you for trusting TOLUWALASE with your deal. Your satisfaction is important to us. 🙌',
-  '💛 Big thanks for your business! We do not take your trust for granted. Thank you for choosing us — more smooth and successful deals ahead! 🤝',
-  '🥰 Thank you for your continued support and patronage. It is always a pleasure doing business with you. We hope to welcome you back soon!'
+  '❤️ Thank you so much for patronizing TOLUWALASE! We truly appreciate your trust and support.',
+  '🙏 Your patronage means a lot to us! Thank you for choosing LAGOS LIFE VIRTUAL CURRENCY.',
+  '🤝 Thank you for doing business with us! Your support keeps us going.',
+  '✨ We sincerely appreciate your patronage and thank you for trusting TOLUWALASE.',
+  '💛 Big thanks for your business! We do not take your trust for granted.',
+  '🥰 Thank you for your continued support. It is always a pleasure doing business with you.'
 ];
 
 function chooseRandom(items) {
@@ -102,7 +103,7 @@ async function handleMessage(sock, message) {
   if (!text || !text.startsWith(config.PREFIX)) return;
 
   const commandText = text.slice(config.PREFIX.length).trim();
-  const [rawCommand] = commandText.split(/\s+/);
+  const [rawCommand, ...args] = commandText.split(/\s+/);
   const command = (rawCommand || '').toLowerCase();
 
   if (!command) return;
@@ -112,27 +113,8 @@ async function handleMessage(sock, message) {
   try {
     if (command === 'menu') {
       await sock.sendMessage(jid, {
-        text:
-          `╭━━━〔 🤖 *TOLUWA BUSINESS BOT* 〕━━━╮\n` +
-          `┃ 💵 *LAGOS LIFE VIRTUAL CURRENCY*\n` +
-          `╰━━━━━━━━━━━━━━━━━━━━━━━━╯\n\n` +
-          `👋 Welcome to TOLUWALASE's business assistant!\n\n` +
-          `📌 *AVAILABLE COMMANDS*\n\n` +
-          `🔹 *.menu*\n` +
-          `View this command menu.\n\n` +
-          `🔹 *.active*\n` +
-          `Check our business availability.\n\n` +
-          `🔹 *.appreciate*\n` +
-          `Receive a customer appreciation message.\n\n` +
-          `🔹 *.saleprice*\n` +
-          `View our official sale price list.\n\n` +
-          `━━━━━━━━━━━━━━━━━━━━━━━━\n` +
-          `💵 *LAGOS LIFE VIRTUAL CURRENCY*\n` +
-          `🤝 Trusted Business | Professional Service\n` +
-          `📩 Send your enquiries to TOLUWALASE.\n\n` +
-          `🔥 *Buy in Bulk, Grow Bigger!*`
+        text: "╭━━━〔 🤖 TOLUWA BUSINESS BOT 〕━━━╮\n💵 LAGOS LIFE VIRTUAL CURRENCY\n\n📌 BUSINESS COMMANDS\n.menu — View all commands\n.active — Business availability\n.appreciate — Customer appreciation\n.saleprice — View sale price list\n\n👥 GROUP MANAGEMENT\n.lockgrp — Lock group\n.unlockgrp — Unlock group\n.tagall — Mention all members\n.tagadmins — Mention group admins\n\n🎮 GAMES & ENTERTAINMENT\n.truth — Truth question\n.dare — Dare challenge\n.riddle — Solve a riddle\n.quiz — General knowledge quiz\n.mathquiz — Maths challenge\n.answer — Submit your answer\n.guess — Guess a number\n.coinflip — Flip a coin\n.dice — Roll a dice\n.tictactoe — Play Tic-Tac-Toe\n.ttt — Make your game move\n.wouldyourather — Choose between two options\n\n━━━━━━━━━━━━━━━━━━━━\n🤝 Trusted Business | Professional Service\n🔥 Buy in Bulk, Grow Bigger!"
       }, { quoted: message });
-
       return;
     }
 
@@ -153,9 +135,14 @@ async function handleMessage(sock, message) {
 
     if (command === 'appreciate') {
       await sock.sendMessage(jid, {
-        text: `${chooseRandom(appreciationMessages)}\n\n— *TOLUWALASE* 🤝`
+        text:
+          `${chooseRandom(appreciationMessages)}\n\n` +
+          `📣 Please refer us to your family and friends.\n\n` +
+          `🤝 You can also add us to any of your active WhatsApp groups. We'll really appreciate your support!\n\n` +
+          `💵 *${config.BUSINESS_NAME}*\n` +
+          `🔥 Buy in Bulk, Grow Bigger!\n\n` +
+          `— *TOLUWALASE* ❤️`
       }, { quoted: message });
-
       return;
     }
 
@@ -187,6 +174,12 @@ async function handleMessage(sock, message) {
 
       return;
     }
+
+    const extraHandled = await handleExtraCommand({
+      sock, message, jid, command, args
+    });
+
+    if (extraHandled) return;
 
     await sock.sendMessage(jid, {
       text: `❌ Unknown command: .${command}\n\nSend *.menu* to see all available commands.`
