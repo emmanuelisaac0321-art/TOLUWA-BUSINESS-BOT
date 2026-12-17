@@ -32,7 +32,7 @@ app.listen(PORT, '0.0.0.0', () => {
   console.log(`Web server running on port ${PORT}`);
 });
 
-const logger = pino({ level: 'silent' });
+const logger = pino({ level: 'warn' });
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 let reconnectTimer = null;
@@ -255,27 +255,49 @@ async function startBot() {
       console.log('Set PAIRING_NUMBER in Render Environment to receive a pairing code.');
     }
 
-    sock.ev.on('connection.update', async ({ connection, lastDisconnect }) => {
+
+    sock.ev.on('connection.update', ({ connection, lastDisconnect }) => {
+      if (connection === 'connecting') {
+        console.log('Connecting to WhatsApp...');
+      }
+
       if (connection === 'open') {
-        console.log('✅ TOLUWA BUSINESS BOT connected to WhatsApp.');
+        console.log('WhatsApp connection opened successfully.');
         isStarting = false;
       }
 
       if (connection === 'close') {
         isStarting = false;
 
-        const statusCode = lastDisconnect?.error?.output?.statusCode;
+        const disconnectError = lastDisconnect?.error;
+        const statusCode = disconnectError?.output?.statusCode;
 
-        console.log('WhatsApp connection closed. Status:', statusCode || 'unknown');
+        console.error('========== WHATSAPP DISCONNECTED ==========');
+        console.error('Status code:', statusCode ?? 'unknown');
+        console.error('Disconnect reason:', disconnectError?.message || 'No error message supplied');
 
-        if (statusCode !== DisconnectReason.loggedOut && !reconnectTimer) {
+        if (disconnectError?.stack) {
+          console.error('Error stack:', disconnectError.stack);
+        }
+
+        if (disconnectError) {
+          console.error('Full disconnect error:', disconnectError);
+        }
+
+        console.error('============================================');
+
+        if (statusCode === DisconnectReason.loggedOut) {
+          console.error('WhatsApp logged out. Manual re-pairing may be required.');
+          return;
+        }
+
+        if (!reconnectTimer) {
+          console.log('Reconnecting to WhatsApp in 5 seconds...');
+
           reconnectTimer = setTimeout(() => {
             reconnectTimer = null;
             startBot();
           }, 5000);
-
-        } else if (statusCode === DisconnectReason.loggedOut) {
-          console.error('WhatsApp logged out. Pair again if necessary.');
         }
       }
     });
