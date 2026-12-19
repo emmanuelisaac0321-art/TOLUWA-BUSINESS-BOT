@@ -38,6 +38,50 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 let reconnectTimer = null;
 let isStarting = false;
 
+// Public/private access mode
+const modeFile = require('path').join(__dirname, 'data', 'bot-mode.json');
+let botMode = 'public';
+
+try {
+  if (fs.existsSync(modeFile)) {
+    const saved = JSON.parse(fs.readFileSync(modeFile, 'utf8')).mode;
+    if (saved === 'private' || saved === 'public') botMode = saved;
+  }
+} catch (error) {
+  console.error('Could not load bot mode:', error.message);
+}
+
+function saveBotMode() {
+  try {
+    fs.mkdirSync(require('path').dirname(modeFile), { recursive: true });
+    fs.writeFileSync(modeFile, JSON.stringify({ mode: botMode }, null, 2));
+  } catch (error) {
+    console.error('Could not save bot mode:', error.message);
+  }
+}
+
+function normalizeNumber(value) {
+  let number = String(value || '').split('@')[0].split(':')[0].replace(/\\D/g, '');
+  if (number.startsWith('0')) number = '234' + number.slice(1);
+  return number;
+}
+
+function isOwnerMessage(message, jid) {
+  if (message.key?.fromMe) return true;
+
+  const owner = normalizeNumber(config.OWNER_NUMBER);
+  if (!owner) return false;
+
+  const senders = [
+    jid,
+    message.key?.participant,
+    message.key?.participantAlt,
+    message.key?.remoteJidAlt
+  ].map(normalizeNumber).filter(Boolean);
+
+  return senders.includes(owner);
+}
+
 const appreciationMessages = [
   '❤️ Thank you so much for patronizing TOLUWALASE! We truly appreciate your trust and support.',
   '🙏 Your patronage means a lot to us! Thank you for choosing LAGOS LIFE VIRTUAL CURRENCY.',
@@ -108,9 +152,36 @@ async function handleMessage(sock, message) {
 
   if (!command) return;
 
+  const isOwner = isOwnerMessage(message, jid);
+
   console.log(`Command received: .${command} | From: ${jid}`);
 
   try {
+    if (command === 'private' || command === 'public') {
+      if (!isOwner) {
+        await sock.sendMessage(jid, {
+          text: '⛔ Only the bot owner can change the bot access mode.'
+        }, { quoted: message });
+        return;
+      }
+
+      botMode = command;
+      saveBotMode();
+
+      await sock.sendMessage(jid, {
+        text: command === 'private'
+          ? '🔒 *PRIVATE MODE ACTIVATED*\\n\\nOnly the bot owner can use TOLUWA BUSINESS BOT commands now.'
+          : '🔓 *PUBLIC MODE ACTIVATED*\\n\\nEveryone can use TOLUWA BUSINESS BOT commands again.'
+      }, { quoted: message });
+      return;
+    }
+
+    if (botMode === 'private' && !isOwner) {
+      await sock.sendMessage(jid, {
+        text: '🔒 TOLUWA BUSINESS BOT is currently in private mode. Only the owner can use its commands.'
+      }, { quoted: message });
+      return;
+    }
     if (command === 'menu') {
       await sock.sendMessage(jid, {
         text: "╭━━━〔 🤖 TOLUWA BUSINESS BOT 〕━━━╮\n💵 LAGOS LIFE VIRTUAL CURRENCY\n\n📌 BUSINESS COMMANDS\n.menu — View all commands\n.active — Business availability\n.appreciate — Customer appreciation\n.saleprice — View sale price list\n\n👥 GROUP MANAGEMENT\n.lockgrp — Lock group\n.unlockgrp — Unlock group\n.tagall — Mention all members\n.tagadmins — Mention group admins\n\n🎮 GAMES & ENTERTAINMENT\n.truth — Truth question\n.dare — Dare challenge\n.riddle — Solve a riddle\n.quiz — General knowledge quiz\n.mathquiz — Maths challenge\n.answer — Submit your answer\n.guess — Guess a number\n.coinflip — Flip a coin\n.dice — Roll a dice\n.tictactoe — Play Tic-Tac-Toe\n.ttt — Make your game move\n.wouldyourather — Choose between two options\n\n━━━━━━━━━━━━━━━━━━━━\n🤝 Trusted Business | Professional Service\n🔥 Buy in Bulk, Grow Bigger!"
